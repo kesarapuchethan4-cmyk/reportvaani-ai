@@ -9,6 +9,7 @@ from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from pydantic import BaseModel
 
 from app.core.config import Settings, get_settings
+from app.core.firebase import is_firebase_auth_enabled, verify_firebase_id_token
 
 security = HTTPBearer(auto_error=False)
 
@@ -67,6 +68,28 @@ def verify_local_jwt(
         )
 
     token = credentials.credentials
+    if is_firebase_auth_enabled():
+        try:
+            claims = verify_firebase_id_token(token)
+        except Exception as exc:
+            raise HTTPException(
+                status_code=status.HTTP_401_UNAUTHORIZED,
+                detail=f"Invalid Firebase authentication token: {exc}",
+                headers={"WWW-Authenticate": "Bearer"},
+            )
+        uid = claims.get("uid") or claims.get("sub")
+        if not uid:
+            raise HTTPException(
+                status_code=status.HTTP_401_UNAUTHORIZED,
+                detail="Firebase token missing uid claim.",
+            )
+        return AuthenticatedUser(
+            user_id=str(uid),
+            email=claims.get("email"),
+            full_name=claims.get("name") or claims.get("full_name"),
+            role="authenticated",
+        )
+
     secret = settings.jwt_secret
     if not secret:
         raise HTTPException(

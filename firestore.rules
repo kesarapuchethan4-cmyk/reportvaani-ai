@@ -1,0 +1,435 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // ===============================================================
+    // Assumed Data Model
+    // ===============================================================
+    //
+    // All collections are strictly tenant-isolated by request.auth.uid.
+    //
+    // 1. Collection: users/{userId}
+    //    Document ID: Firebase Auth UID (must equal request.auth.uid)
+    //    Fields:
+    //      - email: string (required, valid email, <= 254 chars)
+    //      - full_name: string (required, <= 120 chars)
+    //      - preferred_language: string (required, in ['te','hi','en','ta','kn','ml','mr','bn','gu'])
+    //      - explanation_style: string (required, in ['simple','detailed'])
+    //      - auto_speak: bool (required)
+    //      - speech_rate: number (required, >= 0.5 && <= 2.0)
+    //      - created_at: string (<= 64 chars) or timestamp (required, immutable on update)
+    //      - updated_at: string (<= 64 chars) or timestamp (optional)
+    //
+    // 2. Collection: documents/{docId}
+    //    Document ID: Auto-generated or UUID
+    //    Fields:
+    //      - user_id: string (required, == request.auth.uid, immutable)
+    //      - filename: string (required, 1..255 chars)
+    //      - file_size: int (required, > 0 && <= 20 * 1024 * 1024)
+    //      - title: string (optional, <= 255 chars)
+    //      - file_type: string (optional, <= 50 chars)
+    //      - storage_path: string (optional, <= 512 chars)
+    //      - document_type: string (optional, in ['medical','legal','general','unknown'])
+    //      - document_category: string (optional, <= 100 chars)
+    //      - page_count: int (optional, >= 0 && <= 10000)
+    //      - status: string (optional, in ['pending','processing','completed','ready','failed'])
+    //      - error_message: string or null (optional, <= 1000 chars)
+    //      - report_date: string, timestamp, or null (optional, <= 64 chars)
+    //      - summary: string or null (optional, <= 20000 chars)
+    //      - created_at: string or timestamp (optional, immutable if set)
+    //      - updated_at: string or timestamp (optional)
+    //
+    //    Subcollection: documents/{docId}/pages/{pageId}
+    //      - user_id: string (required, == request.auth.uid, immutable)
+    //      - document_id: string (optional, <= 128 chars)
+    //      - page_number: int (required, >= 1 && <= 10000)
+    //      - extracted_text: string (required, <= 100000 chars)
+    //      - ocr_used: bool (optional)
+    //      - extraction_method: string (optional, <= 64 chars)
+    //      - created_at: string or timestamp (optional, immutable if set)
+    //
+    //    Subcollection: documents/{docId}/chunks/{chunkId}
+    //      - user_id: string (required, == request.auth.uid, immutable)
+    //      - document_id: string (optional, <= 128 chars)
+    //      - page_number: int (required, >= 1 && <= 10000)
+    //      - chunk_index: int (required, >= 0 && <= 100000)
+    //      - section_heading: string (optional, <= 500 chars)
+    //      - content: string (required, 1..50000 chars)
+    //      - created_at: string or timestamp (optional, immutable if set)
+    //
+    // 3. Collection: medical_results/{resultId}
+    //    Fields:
+    //      - user_id: string (required, == request.auth.uid, immutable)
+    //      - document_id: string (optional, <= 128 chars)
+    //      - panel_name: string (optional, <= 120 chars)
+    //      - test_name: string (required, 1..200 chars)
+    //      - canonical_test_name: string (optional, <= 200 chars)
+    //      - value_numeric: number or null (optional)
+    //      - value_text: string (optional, <= 200 chars)
+    //      - unit: string (optional, <= 64 chars)
+    //      - reference_range: string (optional, <= 200 chars)
+    //      - status: string (optional, in ['low','normal','high','unknown'])
+    //      - page_number: int (optional, >= 1 && <= 10000)
+    //      - report_date: string, timestamp, or null (optional, <= 64 chars)
+    //      - created_at: string or timestamp (optional, immutable if set)
+    //
+    // 4. Collection: conversations/{convId}
+    //    Fields:
+    //      - user_id: string (required, == request.auth.uid, immutable)
+    //      - title: string (optional, <= 255 chars)
+    //      - language: string (optional, in ['te','hi','en','ta','kn','ml','mr','bn','gu'])
+    //      - explanation_style: string (optional, in ['simple','detailed'])
+    //      - attached_document_ids: list (optional, <= 50 items)
+    //      - created_at: string or timestamp (optional, immutable if set)
+    //      - updated_at: string or timestamp (optional)
+    //
+    //    Subcollection: conversations/{convId}/messages/{msgId}
+    //      - user_id: string (required, == request.auth.uid, immutable)
+    //      - conversation_id: string (optional, <= 128 chars)
+    //      - role: string (required, in ['user','assistant','system'])
+    //      - content: string (required, 1..50000 chars)
+    //      - citations: list (optional, <= 100 items)
+    //      - follow_up_chips: list (optional, <= 20 items)
+    //      - document_ids: list (optional, <= 50 items)
+    //      - created_at: string or timestamp (optional, immutable if set)
+    //
+    // ===============================================================
+
+    // ===============================================================
+    // Helper Functions
+    // ===============================================================
+
+    function isAuthenticated() {
+      return request.auth != null;
+    }
+
+    function isOwner(userId) {
+      return isAuthenticated() && request.auth.uid == userId;
+    }
+
+    function isDocOwner() {
+      return isAuthenticated() && resource.data.user_id == request.auth.uid;
+    }
+
+    function userIdUnchanged() {
+      return request.resource.data.user_id is string &&
+             request.resource.data.user_id == request.auth.uid;
+    }
+
+    function userIdNotModified() {
+      return request.resource.data.user_id == resource.data.user_id;
+    }
+
+    function hasRequiredFields(data, fields) {
+      return data.keys().hasAll(fields);
+    }
+
+    function hasOnlyAllowedFields(data, fields) {
+      return data.keys().hasOnly(fields);
+    }
+
+    function isValidEmail(email) {
+      return email is string &&
+             email.size() >= 3 &&
+             email.size() <= 254 &&
+             email.matches("^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\\.[a-zA-Z]{2,}$");
+    }
+
+    function isValidLanguage(lang) {
+      return lang is string &&
+             lang in ['te', 'hi', 'en', 'ta', 'kn', 'ml', 'mr', 'bn', 'gu'];
+    }
+
+    function isValidExplanationStyle(style) {
+      return style is string &&
+             style in ['simple', 'detailed'];
+    }
+
+    function isValidString(val, minLen, maxLen) {
+      return val is string &&
+             val.size() >= minLen &&
+             val.size() <= maxLen;
+    }
+
+    function isValidOptionalString(data, field, minLen, maxLen) {
+      return !(field in data) ||
+             isValidString(data[field], minLen, maxLen);
+    }
+
+    function isValidOptionalNullableString(data, field, minLen, maxLen) {
+      return !(field in data) ||
+             data[field] == null ||
+             isValidString(data[field], minLen, maxLen);
+    }
+
+    function isValidDateOrTimestamp(val) {
+      return val is timestamp ||
+             (val is string && val.size() > 0 && val.size() <= 64);
+    }
+
+    function isValidOptionalDateOrTimestamp(data, field) {
+      return !(field in data) ||
+             isValidDateOrTimestamp(data[field]);
+    }
+
+    function isValidOptionalNullableDateOrTimestamp(data, field) {
+      return !(field in data) ||
+             data[field] == null ||
+             isValidDateOrTimestamp(data[field]);
+    }
+
+    function isValidOptionalList(data, field, maxSize) {
+      return !(field in data) ||
+             (data[field] is list && data[field].size() <= maxSize);
+    }
+
+    function createdAtNotModified() {
+      return !('created_at' in resource.data) ||
+             request.resource.data.created_at == resource.data.created_at;
+    }
+
+    // ===============================================================
+    // Domain Validators (Used in BOTH create and update)
+    // ===============================================================
+
+    function isValidUser(data) {
+      let allowed = [
+        'email', 'full_name', 'preferred_language', 'explanation_style',
+        'auto_speak', 'speech_rate', 'created_at', 'updated_at'
+      ];
+      let required = [
+        'email', 'full_name', 'preferred_language', 'explanation_style',
+        'auto_speak', 'speech_rate', 'created_at'
+      ];
+      return hasOnlyAllowedFields(data, allowed) &&
+             hasRequiredFields(data, required) &&
+             isValidEmail(data.email) &&
+             isValidString(data.full_name, 0, 120) &&
+             isValidLanguage(data.preferred_language) &&
+             isValidExplanationStyle(data.explanation_style) &&
+             data.auto_speak is bool &&
+             data.speech_rate is number &&
+             data.speech_rate >= 0.5 &&
+             data.speech_rate <= 2.0 &&
+             isValidDateOrTimestamp(data.created_at) &&
+             isValidOptionalDateOrTimestamp(data, 'updated_at');
+    }
+
+    function isValidDocument(data) {
+      let allowed = [
+        'user_id', 'filename', 'file_size', 'title', 'file_type',
+        'storage_path', 'document_type', 'document_category', 'page_count',
+        'status', 'error_message', 'report_date', 'summary',
+        'created_at', 'updated_at'
+      ];
+      let required = ['user_id', 'filename', 'file_size'];
+      return hasOnlyAllowedFields(data, allowed) &&
+             hasRequiredFields(data, required) &&
+             isValidString(data.user_id, 1, 128) &&
+             isValidString(data.filename, 1, 255) &&
+             data.file_size is int &&
+             data.file_size > 0 &&
+             data.file_size <= 20 * 1024 * 1024 &&
+             isValidOptionalString(data, 'title', 0, 255) &&
+             isValidOptionalString(data, 'file_type', 1, 50) &&
+             isValidOptionalString(data, 'storage_path', 1, 512) &&
+             (!('document_type' in data) || data.document_type in ['medical', 'legal', 'general', 'unknown']) &&
+             isValidOptionalString(data, 'document_category', 0, 100) &&
+             (!('page_count' in data) || (data.page_count is int && data.page_count >= 0 && data.page_count <= 10000)) &&
+             (!('status' in data) || data.status in ['pending', 'processing', 'completed', 'ready', 'failed']) &&
+             isValidOptionalNullableString(data, 'error_message', 0, 1000) &&
+             isValidOptionalNullableDateOrTimestamp(data, 'report_date') &&
+             isValidOptionalNullableString(data, 'summary', 0, 20000) &&
+             isValidOptionalDateOrTimestamp(data, 'created_at') &&
+             isValidOptionalDateOrTimestamp(data, 'updated_at');
+    }
+
+    function isValidDocumentPage(data) {
+      let allowed = [
+        'user_id', 'document_id', 'page_number', 'extracted_text',
+        'ocr_used', 'extraction_method', 'created_at'
+      ];
+      let required = ['user_id', 'page_number', 'extracted_text'];
+      return hasOnlyAllowedFields(data, allowed) &&
+             hasRequiredFields(data, required) &&
+             isValidString(data.user_id, 1, 128) &&
+             isValidOptionalString(data, 'document_id', 1, 128) &&
+             data.page_number is int &&
+             data.page_number >= 1 &&
+             data.page_number <= 10000 &&
+             isValidString(data.extracted_text, 0, 100000) &&
+             (!('ocr_used' in data) || data.ocr_used is bool) &&
+             isValidOptionalString(data, 'extraction_method', 1, 64) &&
+             isValidOptionalDateOrTimestamp(data, 'created_at');
+    }
+
+    function isValidDocumentChunk(data) {
+      let allowed = [
+        'user_id', 'document_id', 'page_number', 'chunk_index',
+        'section_heading', 'content', 'created_at'
+      ];
+      let required = ['user_id', 'page_number', 'chunk_index', 'content'];
+      return hasOnlyAllowedFields(data, allowed) &&
+             hasRequiredFields(data, required) &&
+             isValidString(data.user_id, 1, 128) &&
+             isValidOptionalString(data, 'document_id', 1, 128) &&
+             data.page_number is int &&
+             data.page_number >= 1 &&
+             data.page_number <= 10000 &&
+             data.chunk_index is int &&
+             data.chunk_index >= 0 &&
+             data.chunk_index <= 100000 &&
+             isValidOptionalString(data, 'section_heading', 0, 500) &&
+             isValidString(data.content, 1, 50000) &&
+             isValidOptionalDateOrTimestamp(data, 'created_at');
+    }
+
+    function isValidMedicalResult(data) {
+      let allowed = [
+        'user_id', 'document_id', 'panel_name', 'test_name',
+        'canonical_test_name', 'value_numeric', 'value_text', 'unit',
+        'reference_range', 'status', 'page_number', 'report_date', 'created_at'
+      ];
+      let required = ['user_id', 'test_name'];
+      return hasOnlyAllowedFields(data, allowed) &&
+             hasRequiredFields(data, required) &&
+             isValidString(data.user_id, 1, 128) &&
+             isValidOptionalString(data, 'document_id', 1, 128) &&
+             isValidOptionalString(data, 'panel_name', 0, 120) &&
+             isValidString(data.test_name, 1, 200) &&
+             isValidOptionalString(data, 'canonical_test_name', 0, 200) &&
+             (!('value_numeric' in data) || data.value_numeric == null || data.value_numeric is number) &&
+             isValidOptionalString(data, 'value_text', 0, 200) &&
+             isValidOptionalString(data, 'unit', 0, 64) &&
+             isValidOptionalString(data, 'reference_range', 0, 200) &&
+             (!('status' in data) || data.status in ['low', 'normal', 'high', 'unknown']) &&
+             (!('page_number' in data) || (data.page_number is int && data.page_number >= 1 && data.page_number <= 10000)) &&
+             isValidOptionalNullableDateOrTimestamp(data, 'report_date') &&
+             isValidOptionalDateOrTimestamp(data, 'created_at');
+    }
+
+    function isValidConversation(data) {
+      let allowed = [
+        'user_id', 'title', 'language', 'explanation_style',
+        'attached_document_ids', 'created_at', 'updated_at'
+      ];
+      let required = ['user_id'];
+      return hasOnlyAllowedFields(data, allowed) &&
+             hasRequiredFields(data, required) &&
+             isValidString(data.user_id, 1, 128) &&
+             isValidOptionalString(data, 'title', 0, 255) &&
+             (!('language' in data) || isValidLanguage(data.language)) &&
+             (!('explanation_style' in data) || isValidExplanationStyle(data.explanation_style)) &&
+             isValidOptionalList(data, 'attached_document_ids', 50) &&
+             isValidOptionalDateOrTimestamp(data, 'created_at') &&
+             isValidOptionalDateOrTimestamp(data, 'updated_at');
+    }
+
+    function isValidMessage(data) {
+      let allowed = [
+        'user_id', 'conversation_id', 'role', 'content',
+        'citations', 'follow_up_chips', 'document_ids', 'created_at'
+      ];
+      let required = ['user_id', 'role', 'content'];
+      return hasOnlyAllowedFields(data, allowed) &&
+             hasRequiredFields(data, required) &&
+             isValidString(data.user_id, 1, 128) &&
+             isValidOptionalString(data, 'conversation_id', 1, 128) &&
+             data.role in ['user', 'assistant', 'system'] &&
+             isValidString(data.content, 1, 50000) &&
+             isValidOptionalList(data, 'citations', 100) &&
+             isValidOptionalList(data, 'follow_up_chips', 20) &&
+             isValidOptionalList(data, 'document_ids', 50) &&
+             isValidOptionalDateOrTimestamp(data, 'created_at');
+    }
+
+    // ===============================================================
+    // Collection Rules
+    // ===============================================================
+
+    // 1. User profiles (PII protected: owner-only access)
+    match /users/{userId} {
+      allow read, delete: if isOwner(userId);
+      allow create: if isOwner(userId) &&
+                       isValidUser(request.resource.data);
+      allow update: if isOwner(userId) &&
+                       isValidUser(request.resource.data) &&
+                       request.resource.data.created_at == resource.data.created_at;
+    }
+
+    // 2. Uploaded documents and their pages/chunks subcollections
+    match /documents/{docId} {
+      allow read, delete: if isDocOwner();
+      allow create: if isAuthenticated() &&
+                       userIdUnchanged() &&
+                       isValidDocument(request.resource.data);
+      allow update: if isDocOwner() &&
+                       userIdNotModified() &&
+                       createdAtNotModified() &&
+                       isValidDocument(request.resource.data);
+
+      match /pages/{pageId} {
+        allow read, delete: if isDocOwner();
+        allow create: if isAuthenticated() &&
+                         userIdUnchanged() &&
+                         isValidDocumentPage(request.resource.data);
+        allow update: if isDocOwner() &&
+                         userIdNotModified() &&
+                         createdAtNotModified() &&
+                         isValidDocumentPage(request.resource.data);
+      }
+
+      match /chunks/{chunkId} {
+        allow read, delete: if isDocOwner();
+        allow create: if isAuthenticated() &&
+                         userIdUnchanged() &&
+                         isValidDocumentChunk(request.resource.data);
+        allow update: if isDocOwner() &&
+                         userIdNotModified() &&
+                         createdAtNotModified() &&
+                         isValidDocumentChunk(request.resource.data);
+      }
+    }
+
+    // 3. Extracted medical lab results
+    match /medical_results/{resultId} {
+      allow read, delete: if isDocOwner();
+      allow create: if isAuthenticated() &&
+                       userIdUnchanged() &&
+                       isValidMedicalResult(request.resource.data);
+      allow update: if isDocOwner() &&
+                       userIdNotModified() &&
+                       createdAtNotModified() &&
+                       isValidMedicalResult(request.resource.data);
+    }
+
+    // 4. Conversations and messages subcollection
+    match /conversations/{convId} {
+      allow read, delete: if isDocOwner();
+      allow create: if isAuthenticated() &&
+                       userIdUnchanged() &&
+                       isValidConversation(request.resource.data);
+      allow update: if isDocOwner() &&
+                       userIdNotModified() &&
+                       createdAtNotModified() &&
+                       isValidConversation(request.resource.data);
+
+      match /messages/{msgId} {
+        allow read, delete: if isDocOwner();
+        allow create: if isAuthenticated() &&
+                         userIdUnchanged() &&
+                         isValidMessage(request.resource.data);
+        allow update: if isDocOwner() &&
+                         userIdNotModified() &&
+                         createdAtNotModified() &&
+                         isValidMessage(request.resource.data);
+      }
+    }
+
+    // 5. Default deny all other paths
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}

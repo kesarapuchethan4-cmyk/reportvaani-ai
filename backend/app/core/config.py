@@ -24,6 +24,14 @@ class Settings(BaseSettings):
     sqlite_db_path: str = str(_BACKEND_DIR / "reportvaani.db")
     uploads_dir: str = str(_BACKEND_DIR / "uploads")
 
+    # Firebase (Production Auth, Firestore & Storage)
+    firebase_project_id: str = ""
+    firebase_storage_bucket: str = ""
+    firebase_credentials_json: str = ""
+    use_firebase_auth: bool = False
+    use_firestore: bool = False
+    use_firebase_storage: bool = False
+
     # LLM
     llm_provider: str = "openai"
     openai_api_key: str = ""

@@ -3,7 +3,8 @@
 import { useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { API_BASE_URL, saveSession } from "@/lib/auth";
+import { signInWithGoogle, signupWithEmail } from "@/lib/auth";
+import { isFirebaseConfigured } from "@/lib/firebase";
 import { ArrowLeft, UserPlus } from "lucide-react";
 
 export default function SignupPage() {
@@ -19,21 +20,22 @@ export default function SignupPage() {
     setError(null);
     setLoading(true);
     try {
-      const res = await fetch(`${API_BASE_URL}/auth/signup`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ email, password, full_name: fullName }),
-      });
-      const data = await res.json().catch(() => ({}));
-      if (!res.ok) {
-        setError(data.detail || "Could not create account.");
-        setLoading(false);
-        return;
-      }
-      saveSession(data.access_token, data.user);
+      await signupWithEmail(email, password, fullName);
       router.push("/onboarding");
-    } catch {
-      setError("Could not reach backend server at " + API_BASE_URL);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not create account.");
+      setLoading(false);
+    }
+  }
+
+  async function handleGoogleSignup() {
+    setError(null);
+    setLoading(true);
+    try {
+      await signInWithGoogle();
+      router.push("/onboarding");
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Google Sign-In failed.");
       setLoading(false);
     }
   }
@@ -46,7 +48,7 @@ export default function SignupPage() {
         </Link>
 
         <h1 className="text-2xl font-bold text-slate-900">Create your account</h1>
-        <p className="text-slate-600 mt-1">Local SQLite storage for your medical &amp; legal documents.</p>
+        <p className="text-slate-600 mt-1">Secure cloud storage for your medical &amp; legal documents.</p>
 
         {error && (
           <div className="mt-4 p-3.5 rounded-xl bg-red-50 border border-red-200 text-red-800 text-sm">
@@ -110,6 +112,19 @@ export default function SignupPage() {
             {loading ? "Creating account..." : "Create Account"}
           </button>
         </form>
+
+        {isFirebaseConfigured() && (
+          <div className="mt-4">
+            <button
+              type="button"
+              disabled={loading}
+              onClick={handleGoogleSignup}
+              className="w-full inline-flex items-center justify-center gap-2 rounded-xl border border-slate-300 bg-white hover:bg-slate-50 disabled:opacity-50 text-slate-800 py-3 text-base font-semibold transition-colors"
+            >
+              Continue with Google
+            </button>
+          </div>
+        )}
 
         <p className="mt-6 text-center text-sm text-slate-600">
           Already have an account?{" "}

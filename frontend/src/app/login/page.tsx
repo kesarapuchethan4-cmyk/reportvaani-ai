@@ -3,7 +3,8 @@
 import { useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { API_BASE_URL, saveSession } from "@/lib/auth";
+import { loginWithEmail, signInWithGoogle } from "@/lib/auth";
+import { isFirebaseConfigured } from "@/lib/firebase";
 import { ArrowLeft, LogIn } from "lucide-react";
 
 export default function LoginPage() {
@@ -18,21 +19,22 @@ export default function LoginPage() {
     setError(null);
     setLoading(true);
     try {
-      const res = await fetch(`${API_BASE_URL}/auth/login`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ email, password }),
-      });
-      const data = await res.json().catch(() => ({}));
-      if (!res.ok) {
-        setError(data.detail || "Invalid email or password.");
-        setLoading(false);
-        return;
-      }
-      saveSession(data.access_token, data.user);
+      await loginWithEmail(email, password);
       router.push("/chat");
-    } catch {
-      setError("Could not reach backend server at " + API_BASE_URL);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Invalid email or password.");
+      setLoading(false);
+    }
+  }
+
+  async function handleGoogleLogin() {
+    setError(null);
+    setLoading(true);
+    try {
+      await signInWithGoogle();
+      router.push("/chat");
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Google Sign-In failed.");
       setLoading(false);
     }
   }
@@ -98,6 +100,19 @@ export default function LoginPage() {
             {loading ? "Signing in..." : "Sign In"}
           </button>
         </form>
+
+        {isFirebaseConfigured() && (
+          <div className="mt-4">
+            <button
+              type="button"
+              disabled={loading}
+              onClick={handleGoogleLogin}
+              className="w-full inline-flex items-center justify-center gap-2 rounded-xl border border-slate-300 bg-white hover:bg-slate-50 disabled:opacity-50 text-slate-800 py-3 text-base font-semibold transition-colors"
+            >
+              Continue with Google
+            </button>
+          </div>
+        )}
 
         <p className="mt-6 text-center text-sm text-slate-600">
           Don&apos;t have an account?{" "}
