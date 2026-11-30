@@ -1,6 +1,5 @@
 import {
   createUserWithEmailAndPassword,
-  onAuthStateChanged,
   onIdTokenChanged,
   sendPasswordResetEmail,
   signInWithEmailAndPassword,
@@ -61,23 +60,19 @@ export function startFirebaseTokenSync(): void {
   if (!auth) return;
   tokenSyncStarted = true;
 
-  onAuthStateChanged(auth, async (user) => {
+  // onIdTokenChanged fires on sign-in, sign-out, and token refresh
+  onIdTokenChanged(auth, async (user) => {
     if (!user) {
+      const hadSession =
+        localStorage.getItem(TOKEN_KEY) !== null ||
+        localStorage.getItem(USER_KEY) !== null;
       localStorage.removeItem(TOKEN_KEY);
       localStorage.removeItem(USER_KEY);
-      window.dispatchEvent(new Event("rv-auth-changed"));
+      if (hadSession) {
+        window.dispatchEvent(new Event("rv-auth-changed"));
+      }
       return;
     }
-    const token = await user.getIdToken();
-    saveSession(token, {
-      id: user.uid,
-      email: user.email ?? "",
-      full_name: user.displayName ?? "",
-    });
-  });
-
-  onIdTokenChanged(auth, async (user) => {
-    if (!user) return;
     const token = await user.getIdToken();
     saveSession(token, {
       id: user.uid,
@@ -154,9 +149,17 @@ export function getStoredUser(): LocalAuthUser | null {
 
 export function saveSession(token: string, user: LocalAuthUser): void {
   if (typeof window === "undefined") return;
+  const serializedUser = JSON.stringify(user);
+  const prevToken = localStorage.getItem(TOKEN_KEY);
+  const prevUser = localStorage.getItem(USER_KEY);
+  if (prevToken === token && prevUser === serializedUser) {
+    return;
+  }
   localStorage.setItem(TOKEN_KEY, token);
-  localStorage.setItem(USER_KEY, JSON.stringify(user));
-  window.dispatchEvent(new Event("rv-auth-changed"));
+  localStorage.setItem(USER_KEY, serializedUser);
+  if (prevUser !== serializedUser) {
+    window.dispatchEvent(new Event("rv-auth-changed"));
+  }
 }
 
 export async function clearSession(): Promise<void> {

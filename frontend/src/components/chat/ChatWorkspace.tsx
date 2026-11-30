@@ -150,6 +150,7 @@ export function ChatWorkspace({ initialConversationId }: { initialConversationId
   const abortRef = useRef<AbortController | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const bottomRef = useRef<HTMLDivElement>(null);
+  const loadedUidRef = useRef<string | null>(null);
 
   const voice = useVoiceAssistant({
     language,
@@ -191,9 +192,17 @@ export function ChatWorkspace({ initialConversationId }: { initialConversationId
     const syncAuth = () => {
       const u = getStoredUser();
       if (u) {
-        setAuthUser({ email: u.email, fullName: u.full_name });
-        void loadConversations();
+        setAuthUser((prev) =>
+          prev?.email === u.email && prev?.fullName === u.full_name
+            ? prev
+            : { email: u.email, fullName: u.full_name }
+        );
+        if (loadedUidRef.current !== u.id) {
+          loadedUidRef.current = u.id;
+          void loadConversations();
+        }
       } else {
+        loadedUidRef.current = null;
         setAuthUser(null);
       }
     };
@@ -224,14 +233,18 @@ export function ChatWorkspace({ initialConversationId }: { initialConversationId
   }
 
   async function loadConversations() {
-    const token = await getAccessToken();
-    if (!token) return;
-    const res = await fetch(`${API_BASE_URL}/api/v1/conversations`, {
-      headers: { Authorization: `Bearer ${token}` },
-    });
-    if (res.ok) {
-      const data = await res.json();
-      setConversations(data.conversations ?? []);
+    try {
+      const token = await getAccessToken();
+      if (!token) return;
+      const res = await fetch(`${API_BASE_URL}/api/v1/conversations`, {
+        headers: { Authorization: `Bearer ${token}` },
+      });
+      if (res.ok) {
+        const data = await res.json();
+        setConversations(data.conversations ?? []);
+      }
+    } catch {
+      // Ignore transient network errors when backend is unreachable
     }
   }
 
