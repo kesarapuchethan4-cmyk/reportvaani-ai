@@ -17,6 +17,20 @@ A ChatGPT-style, voice-first, multilingual AI document and health assistant buil
 - [API Reference](docs/api.md)
 - [Privacy, Security & Safety](docs/privacy.md)
 
+## Quick Start with Docker
+Run the entire ReportVaani stack (`backend` on `:8000` + `frontend` on `:3000`) with one command:
+
+```bash
+cp .env.example .env
+cp backend/.env.example backend/.env
+cp frontend/.env.local.example frontend/.env.local
+docker compose up --build
+```
+
+- **Frontend:** `http://localhost:3000` (built with `NEXT_PUBLIC_API_URL=http://localhost:8000`)
+- **Backend API & Docs:** `http://localhost:8000/health` and `http://localhost:8000/docs`
+- Uploaded documents and SQLite data persist across restarts in the `reportvaani_data` Docker volume.
+
 ## Setup & Local Execution
 1. **Environment Files:**
    - Copy `backend/.env.example` to `backend/.env` and fill in `SUPABASE_URL`, `SUPABASE_ANON_KEY`, `SUPABASE_SERVICE_ROLE_KEY`, `SUPABASE_JWT_SECRET`, and optional `OPENAI_API_KEY` / `GEMINI_API_KEY` / `SARVAM_API_KEY` / `BHASHINI_*`.
