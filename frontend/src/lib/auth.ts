@@ -13,8 +13,11 @@ import {
   isFirebaseConfigured,
 } from "@/lib/firebase";
 
-export const API_BASE_URL =
-  process.env.NEXT_PUBLIC_API_BASE_URL ?? "http://localhost:8000";
+export const API_BASE_URL = (
+  process.env.NEXT_PUBLIC_API_URL ||
+  process.env.NEXT_PUBLIC_API_BASE_URL ||
+  "http://localhost:8000"
+).replace(/\/+$/, "");
 
 const TOKEN_KEY = "rv_access_token";
 const USER_KEY = "rv_auth_user";

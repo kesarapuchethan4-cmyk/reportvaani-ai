@@ -22,6 +22,7 @@ class Settings(BaseSettings):
         "https://reportvaani-ai.vercel.app,"
         "https://reportvaani-qawad1aei-zerogravity4.vercel.app"
     )
+    allowed_origins: str = ""
     max_upload_size_mb: int = 20
 
     # Local Auth & Storage
@@ -60,7 +61,16 @@ class Settings(BaseSettings):
 
     @property
     def cors_origins_list(self) -> List[str]:
-        return [o.strip() for o in self.backend_cors_origins.split(",") if o.strip()]
+        origins = [
+            "http://localhost:3000",
+            "https://reportvaani-ai.vercel.app",
+        ]
+        for raw in (self.backend_cors_origins, self.allowed_origins):
+            for o in raw.split(","):
+                clean = o.strip().rstrip("/")
+                if clean and clean not in origins:
+                    origins.append(clean)
+        return origins
 
     @property
     def max_upload_bytes(self) -> int:
