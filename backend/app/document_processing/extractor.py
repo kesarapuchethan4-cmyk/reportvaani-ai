@@ -100,11 +100,11 @@ def _run_ocr_on_image(img: Image.Image, raw_bytes: Optional[bytes] = None, mime_
     if len(ocr_text) >= 20:
         return ocr_text, "ocr"
 
-    # Try Gemini Vision multimodal extraction when available
+    # Try configured multimodal Vision extraction (Gemini or OpenAI) when available
     try:
         from app.providers.llm import LLMProvider
         llm = LLMProvider()
-        if llm.settings.gemini_api_key:
+        if llm.is_configured:
             img_bytes = raw_bytes
             if img_bytes is None:
                 buf = io.BytesIO()
@@ -113,7 +113,7 @@ def _run_ocr_on_image(img: Image.Image, raw_bytes: Optional[bytes] = None, mime_
                 mime_type = "image/png"
             vision_text = llm.extract_image_text_sync(img_bytes, mime_type=mime_type)
             if vision_text:
-                return vision_text, "gemini_vision"
+                return vision_text, f"{llm.provider_name}_vision"
     except Exception:
         pass
 

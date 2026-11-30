@@ -1,6 +1,7 @@
 from functools import lru_cache
 from pathlib import Path
 from typing import List
+from pydantic import field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 _BACKEND_DIR = Path(__file__).resolve().parents[2]
@@ -16,7 +17,11 @@ class Settings(BaseSettings):
 
     app_name: str = "REPORTVAANI API"
     app_env: str = "development"
-    backend_cors_origins: str = "http://localhost:3000"
+    backend_cors_origins: str = (
+        "http://localhost:3000,"
+        "https://reportvaani-ai.vercel.app,"
+        "https://reportvaani-qawad1aei-zerogravity4.vercel.app"
+    )
     max_upload_size_mb: int = 20
 
     # Local Auth & Storage
@@ -33,12 +38,17 @@ class Settings(BaseSettings):
     use_firebase_storage: bool = False
 
     # LLM
-    llm_provider: str = "openai"
+    llm_provider: str = "gemini"
     openai_api_key: str = ""
     openai_model: str = "gpt-4o-mini"
     openai_embedding_model: str = "text-embedding-3-small"
     gemini_api_key: str = ""
     gemini_model: str = "gemini-2.5-flash"
+
+    @field_validator("llm_provider")
+    @classmethod
+    def normalize_llm_provider(cls, v: str) -> str:
+        return (v or "gemini").strip().lower()
 
     # Speech
     speech_provider: str = "edge"

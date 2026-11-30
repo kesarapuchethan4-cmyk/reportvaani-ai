@@ -12,7 +12,7 @@ from app.ai.rag_engine import (
 from app.api.v1.conversations import ensure_conversation, get_recent_messages, save_message
 from app.core.auth import AuthenticatedUser, verify_supabase_jwt
 from app.core.languages import normalize_language_code
-from app.providers.llm import LLMProvider
+from app.providers.llm import LLMProvider, sanitize_error_message
 
 router = APIRouter(prefix="/api/v1/chat", tags=["chat"])
 
@@ -80,7 +80,7 @@ async def stream_chat(
                     full_answer += token
                     yield f"event: token\ndata: {json.dumps({'text': token})}\n\n"
             except Exception as exc:
-                print(f"[REPORTVAANI] LLM stream error ({type(exc).__name__}): {exc}")
+                print(f"[REPORTVAANI] LLM stream error ({type(exc).__name__}): {sanitize_error_message(str(exc))}")
                 full_answer = ""
 
         if not full_answer:

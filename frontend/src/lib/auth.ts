@@ -1,5 +1,6 @@
 import {
   createUserWithEmailAndPassword,
+  onAuthStateChanged,
   onIdTokenChanged,
   sendPasswordResetEmail,
   signInWithEmailAndPassword,
@@ -27,18 +28,56 @@ export interface LocalAuthUser {
 
 let tokenSyncStarted = false;
 
+export function formatFirebaseAuthError(err: unknown): string {
+  const code =
+    typeof err === "object" && err !== null && "code" in err
+      ? String((err as { code?: unknown }).code ?? "")
+      : "";
+  switch (code) {
+    case "auth/invalid-credential":
+    case "auth/wrong-password":
+    case "auth/user-not-found":
+      return "Invalid email or password.";
+    case "auth/email-already-in-use":
+      return "An account with this email already exists.";
+    case "auth/weak-password":
+      return "Password must be at least 6 characters.";
+    case "auth/invalid-email":
+      return "Please enter a valid email address.";
+    case "auth/too-many-requests":
+      return "Too many attempts. Please wait a moment and try again.";
+    case "auth/network-request-failed":
+      return "Network error. Please check your internet connection and try again.";
+    case "auth/popup-closed-by-user":
+      return "Sign-in popup was closed before completing.";
+    default:
+      return err instanceof Error ? err.message : "Authentication failed.";
+  }
+}
+
 export function startFirebaseTokenSync(): void {
   if (typeof window === "undefined" || tokenSyncStarted) return;
   const auth = getFirebaseAuth();
   if (!auth) return;
   tokenSyncStarted = true;
-  onIdTokenChanged(auth, async (user) => {
+
+  onAuthStateChanged(auth, async (user) => {
     if (!user) {
       localStorage.removeItem(TOKEN_KEY);
       localStorage.removeItem(USER_KEY);
       window.dispatchEvent(new Event("rv-auth-changed"));
       return;
     }
+    const token = await user.getIdToken();
+    saveSession(token, {
+      id: user.uid,
+      email: user.email ?? "",
+      full_name: user.displayName ?? "",
+    });
+  });
+
+  onIdTokenChanged(auth, async (user) => {
+    if (!user) return;
     const token = await user.getIdToken();
     saveSession(token, {
       id: user.uid,
@@ -54,6 +93,52 @@ export function getStoredToken(): string | null {
     startFirebaseTokenSync();
   }
   return localStorage.getItem(TOKEN_KEY);
+}
+
+export async function getValidAccessToken(
+  forceRefresh = false
+): Promise<string | null> {
+  if (typeof window === "undefined") return null;
+  const auth = getFirebaseAuth();
+  if (!auth) {
+    return localStorage.getItem(TOKEN_KEY);
+  }
+  startFirebaseTokenSync();
+  await auth.authStateReady();
+  const user = auth.currentUser;
+  if (!user) {
+    localStorage.removeItem(TOKEN_KEY);
+    localStorage.removeItem(USER_KEY);
+    return null;
+  }
+  const token = await user.getIdToken(forceRefresh);
+  saveSession(token, {
+    id: user.uid,
+    email: user.email ?? "",
+    full_name: user.displayName ?? "",
+  });
+  return token;
+}
+
+export async function authFetch(
+  input: RequestInfo | URL,
+  init: RequestInit = {}
+): Promise<Response> {
+  const token = await getValidAccessToken(false);
+  const headers = new Headers(init.headers);
+  if (token && !headers.has("Authorization")) {
+    headers.set("Authorization", `Bearer ${token}`);
+  }
+  const res = await fetch(input, { ...init, headers });
+  if (res.status === 401 && isFirebaseConfigured()) {
+    const refreshed = await getValidAccessToken(true);
+    if (refreshed) {
+      const retryHeaders = new Headers(init.headers);
+      retryHeaders.set("Authorization", `Bearer ${refreshed}`);
+      return fetch(input, { ...init, headers: retryHeaders });
+    }
+  }
+  return res;
 }
 
 export function getStoredUser(): LocalAuthUser | null {
@@ -74,13 +159,13 @@ export function saveSession(token: string, user: LocalAuthUser): void {
   window.dispatchEvent(new Event("rv-auth-changed"));
 }
 
-export function clearSession(): void {
+export async function clearSession(): Promise<void> {
   if (typeof window === "undefined") return;
   localStorage.removeItem(TOKEN_KEY);
   localStorage.removeItem(USER_KEY);
   const auth = getFirebaseAuth();
   if (auth) {
-    void signOut(auth).catch(() => {});
+    await signOut(auth).catch(() => {});
   }
   window.dispatchEvent(new Event("rv-auth-changed"));
 }
@@ -90,7 +175,12 @@ export async function loginWithEmail(
   password: string
 ): Promise<LocalAuthUser> {
   const auth = getFirebaseAuth();
-  if (auth) {
+  if (!auth) {
+    throw new Error(
+      "Firebase Authentication is not configured. Check NEXT_PUBLIC_FIREBASE_* variables."
+    );
+  }
+  try {
     const cred = await signInWithEmailAndPassword(auth, email.trim(), password);
     const token = await cred.user.getIdToken();
     const user: LocalAuthUser = {
@@ -100,19 +190,9 @@ export async function loginWithEmail(
     };
     saveSession(token, user);
     return user;
+  } catch (err) {
+    throw new Error(formatFirebaseAuthError(err));
   }
-
-  const res = await fetch(`${API_BASE_URL}/auth/login`, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ email, password }),
-  });
-  const data = await res.json().catch(() => ({}));
-  if (!res.ok) {
-    throw new Error(data.detail || "Invalid email or password.");
-  }
-  saveSession(data.access_token, data.user);
-  return data.user as LocalAuthUser;
 }
 
 export async function signupWithEmail(
@@ -121,7 +201,12 @@ export async function signupWithEmail(
   fullName: string
 ): Promise<LocalAuthUser> {
   const auth = getFirebaseAuth();
-  if (auth) {
+  if (!auth) {
+    throw new Error(
+      "Firebase Authentication is not configured. Check NEXT_PUBLIC_FIREBASE_* variables."
+    );
+  }
+  try {
     const cred = await createUserWithEmailAndPassword(
       auth,
       email.trim(),
@@ -139,19 +224,9 @@ export async function signupWithEmail(
     };
     saveSession(token, user);
     return user;
+  } catch (err) {
+    throw new Error(formatFirebaseAuthError(err));
   }
-
-  const res = await fetch(`${API_BASE_URL}/auth/signup`, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ email, password, full_name: fullName }),
-  });
-  const data = await res.json().catch(() => ({}));
-  if (!res.ok) {
-    throw new Error(data.detail || "Could not create account.");
-  }
-  saveSession(data.access_token, data.user);
-  return data.user as LocalAuthUser;
 }
 
 export async function signInWithGoogle(): Promise<LocalAuthUser> {
@@ -159,15 +234,19 @@ export async function signInWithGoogle(): Promise<LocalAuthUser> {
   if (!auth) {
     throw new Error("Google Sign-In requires Firebase configuration.");
   }
-  const cred = await signInWithPopup(auth, createGoogleProvider());
-  const token = await cred.user.getIdToken();
-  const user: LocalAuthUser = {
-    id: cred.user.uid,
-    email: cred.user.email ?? "",
-    full_name: cred.user.displayName ?? "",
-  };
-  saveSession(token, user);
-  return user;
+  try {
+    const cred = await signInWithPopup(auth, createGoogleProvider());
+    const token = await cred.user.getIdToken();
+    const user: LocalAuthUser = {
+      id: cred.user.uid,
+      email: cred.user.email ?? "",
+      full_name: cred.user.displayName ?? "",
+    };
+    saveSession(token, user);
+    return user;
+  } catch (err) {
+    throw new Error(formatFirebaseAuthError(err));
+  }
 }
 
 export async function sendPasswordReset(email: string): Promise<void> {
@@ -175,5 +254,9 @@ export async function sendPasswordReset(email: string): Promise<void> {
   if (!auth) {
     throw new Error("Password reset email requires Firebase configuration.");
   }
-  await sendPasswordResetEmail(auth, email.trim());
+  try {
+    await sendPasswordResetEmail(auth, email.trim());
+  } catch (err) {
+    throw new Error(formatFirebaseAuthError(err));
+  }
 }

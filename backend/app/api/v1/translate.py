@@ -4,7 +4,7 @@ from fastapi import APIRouter
 from pydantic import BaseModel
 
 from app.core.languages import get_language_config, normalize_language_code
-from app.providers.llm import LLMProvider
+from app.providers.llm import LLMProvider, sanitize_error_message
 
 router = APIRouter(prefix="/api/v1", tags=["translate"])
 
@@ -48,7 +48,7 @@ async def translate_texts(body: TranslateRequest):
         parsed = json.loads(raw)
         if isinstance(parsed, list) and len(parsed) == len(body.texts):
             return {"translations": [str(x) for x in parsed], "language": code}
-    except Exception:
-        pass
+    except Exception as exc:
+        print(f"[REPORTVAANI] Translate error ({type(exc).__name__}): {sanitize_error_message(str(exc))}")
 
     return {"translations": body.texts, "language": code}

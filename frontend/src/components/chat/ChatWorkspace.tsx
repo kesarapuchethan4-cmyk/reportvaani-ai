@@ -6,8 +6,8 @@ import { useRouter } from "next/navigation";
 import {
   API_BASE_URL,
   clearSession,
-  getStoredToken,
   getStoredUser,
+  getValidAccessToken,
 } from "@/lib/auth";
 import {
   EXPLANATION_STYLES,
@@ -208,7 +208,7 @@ export function ChatWorkspace({ initialConversationId }: { initialConversationId
   }, []);
 
   async function handleSignOut() {
-    clearSession();
+    await clearSession();
     setAuthUser(null);
     setConversations([]);
     startNewChat();
@@ -220,7 +220,7 @@ export function ChatWorkspace({ initialConversationId }: { initialConversationId
   }, [messages, isStreaming]);
 
   async function getAccessToken(): Promise<string | null> {
-    return getStoredToken();
+    return await getValidAccessToken();
   }
 
   async function loadConversations() {

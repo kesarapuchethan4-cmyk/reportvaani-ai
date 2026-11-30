@@ -151,6 +151,13 @@ def init_db() -> None:
             );
             """
         )
+        cols = {row[1] for row in conn.execute("PRAGMA table_info(users)").fetchall()}
+        if "firebase_uid" not in cols:
+            conn.execute("ALTER TABLE users ADD COLUMN firebase_uid TEXT;")
+        conn.execute(
+            "CREATE UNIQUE INDEX IF NOT EXISTS idx_users_firebase_uid "
+            "ON users(firebase_uid) WHERE firebase_uid IS NOT NULL;"
+        )
         conn.commit()
     finally:
         conn.close()
@@ -178,3 +185,72 @@ def ensure_user_exists(conn: sqlite3.Connection, user_id: str) -> None:
         """,
         (user_id, f"{user_id}@local.reportvaani"),
     )
+
+
+def resolve_or_provision_firebase_user(
+    conn: sqlite3.Connection,
+    *,
+    firebase_uid: str,
+    email: str | None = None,
+    full_name: str | None = None,
+    email_verified: bool = False,
+) -> str:
+    """Map a Firebase UID to an existing SQLite user or provision a new one safely."""
+    by_uid = conn.execute(
+        "SELECT id FROM users WHERE firebase_uid = ?",
+        (firebase_uid,),
+    ).fetchone()
+    if by_uid:
+        return str(by_uid["id"])
+
+    by_id = conn.execute(
+        "SELECT id, firebase_uid FROM users WHERE id = ?",
+        (firebase_uid,),
+    ).fetchone()
+    if by_id:
+        existing_fb = by_id["firebase_uid"]
+        if not existing_fb:
+            conn.execute(
+                "UPDATE users SET firebase_uid = ? WHERE id = ?",
+                (firebase_uid, firebase_uid),
+            )
+        elif existing_fb != firebase_uid:
+            raise ValueError("User record is already linked to a different Firebase UID.")
+        return str(by_id["id"])
+
+    clean_email = (email or "").strip().lower()
+    clean_name = (full_name or "").strip()
+    if clean_email:
+        by_email = conn.execute(
+            "SELECT id, firebase_uid FROM users WHERE LOWER(email) = ?",
+            (clean_email,),
+        ).fetchone()
+        if by_email:
+            existing_fb = by_email["firebase_uid"]
+            if existing_fb and existing_fb != firebase_uid:
+                raise ValueError("Email is already linked to a different Firebase account.")
+            if not existing_fb:
+                if not email_verified:
+                    raise ValueError(
+                        "An existing local account uses this email. Verify your email in Firebase to link it."
+                    )
+                conn.execute(
+                    """
+                    UPDATE users
+                    SET firebase_uid = ?,
+                        full_name = CASE WHEN full_name = '' THEN ? ELSE full_name END
+                    WHERE id = ?
+                    """,
+                    (firebase_uid, clean_name, by_email["id"]),
+                )
+            return str(by_email["id"])
+
+    fallback_email = clean_email or f"{firebase_uid}@firebase.reportvaani"
+    conn.execute(
+        """
+        INSERT INTO users (id, email, password_hash, full_name, firebase_uid, created_at)
+        VALUES (?, ?, '', ?, ?, datetime('now'))
+        """,
+        (firebase_uid, fallback_email, clean_name, firebase_uid),
+    )
+    return firebase_uid

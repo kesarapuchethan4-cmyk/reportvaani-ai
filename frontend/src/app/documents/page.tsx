@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
-import { API_BASE_URL, getStoredToken } from "@/lib/auth";
+import { API_BASE_URL, getValidAccessToken } from "@/lib/auth";
 import {
   DocumentUploader,
   UploadedDocumentInfo,
@@ -27,7 +27,7 @@ export default function DocumentsLibraryPage() {
   async function fetchDocs() {
     setLoading(true);
     setError(null);
-    const token = getStoredToken();
+    const token = await getValidAccessToken();
     if (!token) {
       setLoading(false);
       return;
@@ -52,7 +52,7 @@ export default function DocumentsLibraryPage() {
 
   async function confirmDelete() {
     if (!deleteTarget) return;
-    const token = getStoredToken();
+    const token = await getValidAccessToken();
     if (!token) return;
 
     const res = await fetch(`${API_BASE_URL}/api/v1/documents/${deleteTarget.id}`, {

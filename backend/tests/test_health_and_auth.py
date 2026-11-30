@@ -28,7 +28,7 @@ def test_health_endpoint():
     assert data["status"] == "ok"
     assert data["service"] == "reportvaani-backend"
     assert data["database"] == "sqlite"
-    assert data["auth_mode"] == "local_jwt"
+    assert data["auth_mode"] in ("firebase", "local_jwt")
 
 
 def test_languages_endpoint():
@@ -53,7 +53,12 @@ def test_auth_me_requires_token():
     assert exc_info.value.status_code == 401
 
 
-def test_local_signup_login_and_jwt_verification():
+def test_local_signup_login_and_jwt_verification(monkeypatch):
+    from app.api.v1 import auth as api_auth
+    from app.core import auth as core_auth
+
+    monkeypatch.setattr(api_auth, "is_firebase_auth_enabled", lambda: False)
+    monkeypatch.setattr(core_auth, "is_firebase_auth_enabled", lambda: False)
     signup_res = _run_coro(
         signup(SignupRequest(email="patient@example.com", password="password123", full_name="Demo Patient"))
     )

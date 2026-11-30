@@ -3,7 +3,7 @@
 import { useEffect, useState } from "react";
 import { useParams, useRouter } from "next/navigation";
 import Link from "next/link";
-import { API_BASE_URL, getStoredToken } from "@/lib/auth";
+import { API_BASE_URL, getValidAccessToken } from "@/lib/auth";
 import { EXPLANATION_STYLES, ExplanationStyle } from "@/lib/languages";
 import { LabResultsTable, LabValueItem } from "@/components/medical/LabResultsTable";
 import { LegalAnalysisData, LegalAnalysisPanel } from "@/components/legal/LegalAnalysisPanel";
@@ -49,7 +49,7 @@ export default function DocumentViewerPage() {
 
   useEffect(() => {
     async function load() {
-      const token = getStoredToken();
+      const token = await getValidAccessToken();
       if (!token) {
         setError("Please sign in to view this document.");
         return;

@@ -1,7 +1,7 @@
 "use client";
 
 import { useRef, useState } from "react";
-import { API_BASE_URL, getStoredToken } from "@/lib/auth";
+import { API_BASE_URL, getValidAccessToken } from "@/lib/auth";
 import {
   Camera,
   CheckCircle2,
@@ -73,7 +73,7 @@ export function DocumentUploader({ onUploaded, compact = false }: DocumentUpload
       return;
     }
 
-    const token = getStoredToken();
+    const token = await getValidAccessToken();
     if (!token) {
       setStage("error");
       setError("Please sign in to upload and store documents securely.");

@@ -13,7 +13,9 @@ from app.api.v1.translate import router as translate_router
 from app.api.v1.voice import router as voice_router
 from app.core.config import get_settings
 from app.core.database import init_db
+from app.core.firebase import is_firebase_auth_enabled
 from app.core.languages import EXPLANATION_STYLES, SUPPORTED_LANGUAGES
+from app.providers.llm import validate_llm_configuration
 
 settings = get_settings()
 
@@ -21,6 +23,7 @@ settings = get_settings()
 @asynccontextmanager
 async def lifespan(_app: FastAPI):
     init_db()
+    validate_llm_configuration(settings, strict=False)
     yield
 
 
@@ -34,6 +37,7 @@ app = FastAPI(
 app.add_middleware(
     CORSMiddleware,
     allow_origins=settings.cors_origins_list,
+    allow_origin_regex=r"https://reportvaani.*\.vercel\.app",
     allow_credentials=True,
     allow_methods=["GET", "POST", "PATCH", "DELETE", "OPTIONS"],
     allow_headers=["Authorization", "Content-Type"],
@@ -67,8 +71,9 @@ async def health_check():
         "service": "reportvaani-backend",
         "version": "1.0.0",
         "database": "sqlite",
-        "auth_mode": "local_jwt",
+        "auth_mode": "firebase" if is_firebase_auth_enabled() else "local_jwt",
         "llm_provider": settings.llm_provider,
+        "llm_configured": bool(validate_llm_configuration(settings, strict=False)["configured"]),
         "speech_provider": settings.speech_provider,
     }
 

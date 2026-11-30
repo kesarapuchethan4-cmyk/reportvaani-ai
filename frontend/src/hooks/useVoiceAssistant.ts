@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { API_BASE_URL, getStoredToken } from "@/lib/auth";
+import { API_BASE_URL, getValidAccessToken } from "@/lib/auth";
 import { LanguageCode, getLanguageOption } from "@/lib/languages";
 
 export type VoiceGender = "female" | "male";
@@ -160,7 +160,7 @@ export function useVoiceAssistant({
       lastSpokenTextRef.current = text;
       lastSpokenIdRef.current = msgId;
 
-      const token = getStoredToken();
+      const token = await getValidAccessToken();
       try {
         const headers: Record<string, string> = { "Content-Type": "application/json" };
         if (token) {
@@ -289,7 +289,7 @@ export function useVoiceAssistant({
       return;
     }
 
-    const token = getStoredToken();
+    const token = await getValidAccessToken();
 
     // Server STT path ONLY when server ASR is genuinely configured and user is signed in
     if (asrConfigured && token) {

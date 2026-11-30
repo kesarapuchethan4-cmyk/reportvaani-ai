@@ -41,6 +41,30 @@ backend\.venv\Scripts\python.exe -m pytest backend/tests -v
 npm --prefix frontend run build
 ```
 
+## AI Provider Configuration (Gemini & OpenAI)
+ReportVaani supports both **Google Gemini** and **OpenAI** through a unified `LLMProvider` interface in `backend/app/providers/llm.py`. You can switch providers anytime in `backend/.env` without modifying Python code.
+
+### 1. Required Environment Variables (`backend/.env`)
+Copy `backend/.env.example` to `backend/.env` and configure:
+```env
+# AI Provider: gemini or openai
+LLM_PROVIDER=gemini
+
+# Google Gemini
+GEMINI_API_KEY=your-gemini-api-key
+GEMINI_MODEL=gemini-2.5-flash
+
+# OpenAI
+OPENAI_API_KEY=your-openai-api-key
+OPENAI_MODEL=gpt-4o-mini
+OPENAI_EMBEDDING_MODEL=text-embedding-3-small
+```
+
+### 2. Switching Providers
+- **Use Google Gemini:** Set `LLM_PROVIDER=gemini` and provide `GEMINI_API_KEY`. Uses Gemini for chat, SSE streaming, multimodal vision OCR fallback, and `text-embedding-004` embeddings (normalized to 1536 dimensions).
+- **Use OpenAI:** Set `LLM_PROVIDER=openai` and provide `OPENAI_API_KEY`. Uses OpenAI Chat Completions, Vision OCR fallback, and `OPENAI_EMBEDDING_MODEL` (`text-embedding-3-small`, 1536 dimensions).
+- **Security:** Keep all API keys strictly in `backend/.env` (or cloud secret settings). Never place API keys in `frontend/.env.local` or `NEXT_PUBLIC_*` variables.
+
 ## Production Deployment Notes
 - Deploy `frontend/` to Vercel or Node.js hosting with `NEXT_PUBLIC_*` variables only.
 - Deploy `backend/` to Fly.io / Render / Cloud Run with `backend/.env` secrets (never expose LLM, Speech, or Service Role keys to the client).

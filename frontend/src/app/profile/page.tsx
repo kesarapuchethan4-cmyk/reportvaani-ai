@@ -14,8 +14,8 @@ export default function ProfilePage() {
     setUser(getStoredUser());
   }, []);
 
-  function handleSignOut() {
-    clearSession();
+  async function handleSignOut() {
+    await clearSession();
     router.push("/login");
   }
 

@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from "react";
 import Link from "next/link";
-import { API_BASE_URL, getStoredToken } from "@/lib/auth";
+import { API_BASE_URL, getValidAccessToken } from "@/lib/auth";
 import {
   EXPLANATION_STYLES,
   ExplanationStyle,
@@ -79,7 +79,7 @@ export default function CompareReportsPage() {
 
   useEffect(() => {
     async function loadDocs() {
-      const token = getStoredToken();
+      const token = await getValidAccessToken();
       if (!token) return;
       const res = await fetch(`${API_BASE_URL}/api/v1/documents`, {
         headers: { Authorization: `Bearer ${token}` },
@@ -104,7 +104,7 @@ export default function CompareReportsPage() {
       setError("Please select at least 2 dated reports to compare.");
       return;
     }
-    const token = getStoredToken();
+    const token = await getValidAccessToken();
     if (!token) {
       setError("Please sign in to compare your reports.");
       return;

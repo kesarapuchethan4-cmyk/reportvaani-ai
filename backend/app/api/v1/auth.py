@@ -12,6 +12,7 @@ from app.core.auth import (
     verify_password,
 )
 from app.core.database import get_db
+from app.core.firebase import is_firebase_auth_enabled
 
 router = APIRouter(tags=["auth"])
 _EMAIL_RE = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
@@ -108,12 +109,22 @@ def _login_handler(body: LoginRequest):
 @router.post("/auth/signup")
 @router.post("/api/v1/auth/signup")
 async def signup(body: SignupRequest):
+    if is_firebase_auth_enabled():
+        raise HTTPException(
+            status_code=status.HTTP_410_GONE,
+            detail="Local signup is disabled. Please sign up using Firebase Authentication.",
+        )
     return _signup_handler(body)
 
 
 @router.post("/auth/login")
 @router.post("/api/v1/auth/login")
 async def login(body: LoginRequest):
+    if is_firebase_auth_enabled():
+        raise HTTPException(
+            status_code=status.HTTP_410_GONE,
+            detail="Local login is disabled. Please sign in using Firebase Authentication.",
+        )
     return _login_handler(body)
 
 
